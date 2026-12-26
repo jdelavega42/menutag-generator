@@ -791,6 +791,16 @@
                 <input type="file" wire:model="logoUpload" accept=".png,.svg,image/png,image/svg+xml" class="sr-only" />
                 {{ $logoPreviewUrl !== null ? 'Sostituisci logo…' : 'Carica un logo…' }}
             </label>
+            @if (count($libraryLogos) > 0)
+                <flux:button
+                    wire:click="toggleLogoLibrary"
+                    variant="ghost" size="sm"
+                    aria-expanded="{{ $logoLibraryOpen ? 'true' : 'false' }}"
+                    aria-controls="logo-library-picker"
+                >
+                    {{ $logoLibraryOpen ? 'Chiudi la libreria' : 'Scegli dalla libreria ('.count($libraryLogos).')' }}
+                </flux:button>
+            @endif
             <span wire:loading wire:target="logoUpload" class="text-xs text-text-muted">Caricamento…</span>
         </div>
         @error('logoUpload')
@@ -799,6 +809,32 @@
         @error('parameters.logo_asset_id')
             <p class="mt-1.5 text-xs text-blocked">{{ $message }}</p>
         @enderror
+
+        {{-- Library picker (spec §5.5): reuse a saved logo instead of uploading it again. --}}
+        @if ($logoLibraryOpen && count($libraryLogos) > 0)
+            <ul id="logo-library-picker" aria-label="Loghi in libreria" class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                @foreach ($libraryLogos as $logo)
+                    <li wire:key="library-logo-{{ $logo['id'] }}">
+                        <button
+                            type="button"
+                            wire:click="selectLibraryLogo({{ $logo['id'] }})"
+                            aria-pressed="{{ $logoAssetId === $logo['id'] ? 'true' : 'false' }}"
+                            @class([
+                                'block w-full rounded-card border bg-surface-2 p-3 text-left transition-colors duration-[var(--t-micro)] hover:border-border-strong focus-visible:outline-2 focus-visible:outline-border-strong',
+                                'border-accent' => $logoAssetId === $logo['id'],
+                                'border-border-subtle' => $logoAssetId !== $logo['id'],
+                            ])
+                        >
+                            <img src="{{ $logo['preview'] }}" alt="" class="mx-auto h-16 w-full rounded-control bg-text-primary object-contain p-1" />
+                            <span class="mt-2 block truncate text-xs font-medium text-text-primary" title="{{ $logo['name'] }}">{{ $logo['name'] }}</span>
+                            <span class="block text-xs text-text-muted">
+                                {{ $logo['format'] }}@if ($logoAssetId === $logo['id']) · in uso @endif
+                            </span>
+                        </button>
+                    </li>
+                @endforeach
+            </ul>
+        @endif
     </div>
 
     {{-- ============ Series production (spec §5.2) — «Pezzi per stampata» (glossario B) ============ --}}
