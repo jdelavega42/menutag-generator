@@ -1,0 +1,37 @@
+# Instradamento locale: l'app passa dal proxy comune (~/Sites/_proxy, rete «proxy»,
+# porta 80) e risponde su http://menutag-generator.localhost
+# Nessun servizio pubblica porte proprie. Docker Compose e Sail caricano questo
+# file da soli, insieme a docker-compose.yml.
+
+x-app-url: &app-url
+    APP_URL: 'http://menutag-generator.localhost'
+
+services:
+    laravel.test:
+        ports: !reset []
+        environment:
+            <<: *app-url
+        networks:
+            - sail
+            - proxy
+        labels:
+            - traefik.enable=true
+            - traefik.docker.network=proxy
+            - traefik.http.routers.menutag-generator.rule=Host(`menutag-generator.localhost`)
+            - traefik.http.routers.menutag-generator.entrypoints=web
+            - traefik.http.services.menutag-generator.loadbalancer.server.port=80
+
+    worker:
+        environment:
+            <<: *app-url
+
+    scheduler:
+        environment:
+            <<: *app-url
+
+    mariadb:
+        ports: !reset []
+
+networks:
+    proxy:
+        external: true
