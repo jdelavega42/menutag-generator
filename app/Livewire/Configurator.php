@@ -15,7 +15,9 @@ use App\Http\Requests\StoreMenuTagRequest;
 use App\Jobs\GenerateMenuTagJob;
 use App\Livewire\Concerns\HandlesLogoUploads;
 use App\Livewire\Concerns\ResolvesPresetDefaults;
+use App\Models\LogoAsset;
 use App\Models\MenuTag;
+use App\Models\User;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
@@ -155,6 +157,9 @@ class Configurator extends Component
 
     /** @var UploadedFile|null */
     public $logoUpload = null;
+
+    /** Library picker (registered users): previews are built only while open. */
+    public bool $logoLibraryOpen = false;
 
     // ---- UX flags (entangled) ------------------------------------------
 
@@ -309,6 +314,34 @@ class Configurator extends Component
         }
     }
 
+    /** Open/close the library picker in the Logo panel (registered users). */
+    public function toggleLogoLibrary(): void
+    {
+        abort_if($this->isGuest, 403, 'La libreria loghi è riservata agli utenti registrati.');
+
+        $this->logoLibraryOpen = ! $this->logoLibraryOpen;
+    }
+
+    /**
+     * Reuse a logo already in the user's library instead of uploading it
+     * again (spec §5.5: the library exists precisely for that). Ownership
+     * goes through the same `use` ability the Form Request checks on submit.
+     */
+    public function selectLibraryLogo(int $logoAssetId): void
+    {
+        abort_if($this->isGuest, 403, 'La libreria loghi è riservata agli utenti registrati.');
+
+        $asset = LogoAsset::findOrFail($logoAssetId);
+
+        Gate::authorize('use', $asset);
+
+        $this->logoAssetId = $asset->id;
+        $this->logoPreviewUrl = $this->logoPreviewUrl($asset);
+        $this->logoLibraryOpen = false;
+        $this->resetErrorBag(['logoUpload', 'parameters.logo_asset_id']);
+        $this->dispatch('menutag-updated', params: $this->previewParams());
+    }
+
     public function removeLogo(): void
     {
         $this->logoAssetId = null;
@@ -455,7 +488,37 @@ class Configurator extends Component
             'allowedNfcTags' => (array) config('product.presets.'.$this->preset.'.nfc_tag_diameters', [22, 25]),
             'plateSuggested' => (int) config('product.presets.'.$this->preset.'.plate_suggested', 1),
             'recommendedMode' => (string) config('product.presets.'.$this->preset.'.recommended_mode', 'relief'),
+            'libraryLogos' => $this->libraryLogos(),
         ]);
+    }
+
+    /**
+     * The user's logo library for the picker, newest first. The inline
+     * preview (a data URI: the 'assets' disk is private) is embedded only
+     * while the picker is open, so a closed picker costs one light query.
+     *
+     * @return array<int, array{id: int, name: string, format: string, preview: string|null}>
+     */
+    private function libraryLogos(): array
+    {
+        $user = Auth::user();
+
+        if (! $user instanceof User) {
+            return [];
+        }
+
+        return LogoAsset::forOwner($user)
+            ->latest()
+            ->latest('id')
+            ->get()
+            ->map(fn (LogoAsset $asset): array => [
+                'id' => $asset->id,
+                'name' => $asset->original_name,
+                'format' => $asset->mime === 'image/svg+xml' ? 'SVG' : 'PNG',
+                'preview' => $this->logoLibraryOpen ? $this->logoPreviewUrl($asset) : null,
+            ])
+            ->values()
+            ->all();
     }
 
     // ---------------------------------------------------------------------
