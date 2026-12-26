@@ -281,6 +281,39 @@ cp .env.example .env && php artisan key:generate
 > `--ignore-platform-reqs` scavalca il requisito `^8.5` del progetto — i
 > container veri girano comunque su PHP 8.5, vedi Dockerfile)
 
+In locale l'app **non pubblica porte proprie**: passa da un proxy Traefik
+comune a tutti i progetti Docker della macchina, che occupa la sola porta 80
+e instrada per nome (`docker-compose.override.yml`). Il proxy va avviato una
+volta, prima di Sail, e deve mettere a disposizione la rete Docker `proxy`:
+
+```yaml
+# compose.yaml del proxy, in una cartella a parte
+services:
+  traefik:
+    image: traefik:v3
+    restart: unless-stopped
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --providers.docker.network=proxy
+      - --entrypoints.web.address=:80
+    ports:
+      - "127.0.0.1:80:80"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    name: proxy
+```
+
+Senza la rete `proxy` l'avvio si ferma con «network proxy declared as
+external, but could not be found». Chi preferisce le porte classiche di Sail
+può rinominare o cancellare `docker-compose.override.yml`: l'app torna su
+<http://localhost>.
+
 Poi i **due comandi**:
 
 ```bash
@@ -296,7 +329,17 @@ intervento manuale — verificato con un avvio a freddo completo.
 
 Per l'interfaccia servono anche gli asset frontend
 (`./vendor/bin/sail npm install && ./vendor/bin/sail npm run build`), poi
-l'app è su <http://localhost>.
+l'app è su <http://menutag-generator.localhost>.
+
+Conseguenze del proxy, da sapere:
+
+- **Database**: la porta 3306 non è esposta sul host. Si entra con
+  `./vendor/bin/sail mariadb`.
+- **Vite**: il dev server (5173) non è esposto, quindi niente ricarica
+  automatica: dopo una modifica a CSS o JS si rilancia
+  `./vendor/bin/sail npm run build`.
+- **`APP_URL`**: l'override lo imposta a `http://menutag-generator.localhost`
+  per app, worker e scheduler, scavalcando il valore del `.env`.
 
 **Utente demo** (solo locale, creato dal seeder):
 
@@ -456,7 +499,7 @@ Rate limit: 30 generazioni/ora per utente (`429` oltre soglia).
 TOKEN="il-tuo-token-sanctum"
 
 # Accoda una generazione (202 + record queued)
-curl -s -X POST http://localhost/api/v1/menu-tags \
+curl -s -X POST http://menutag-generator.localhost/api/v1/menu-tags \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" -H "Accept: application/json" \
   -d '{
@@ -471,23 +514,23 @@ curl -s -X POST http://localhost/api/v1/menu-tags \
   }'
 
 # Stato e report (403 se il record è di un altro utente, 404 se non esiste)
-curl -s http://localhost/api/v1/menu-tags/1 \
+curl -s http://menutag-generator.localhost/api/v1/menu-tags/1 \
   -H "Authorization: Bearer $TOKEN" -H "Accept: application/json"
 
 # Elenco paginato con filtri
-curl -s "http://localhost/api/v1/menu-tags?filter[status]=completed&per_page=10" \
+curl -s "http://menutag-generator.localhost/api/v1/menu-tags?filter[status]=completed&per_page=10" \
   -H "Authorization: Bearer $TOKEN" -H "Accept: application/json"
 
 # STL (409 finché lo stato non è completed; ?part=accent per l'intarsio)
-curl -sOJ "http://localhost/api/v1/menu-tags/1/download" \
+curl -sOJ "http://menutag-generator.localhost/api/v1/menu-tags/1/download" \
   -H "Authorization: Bearer $TOKEN"
 
 # Guida di stampa in Markdown (text/markdown)
-curl -s "http://localhost/api/v1/menu-tags/1/guide" \
+curl -s "http://menutag-generator.localhost/api/v1/menu-tags/1/guide" \
   -H "Authorization: Bearer $TOKEN"
 
 # Upload di un logo nella libreria (PNG/SVG, max 2 MB, MIME dal contenuto)
-curl -s -X POST http://localhost/api/v1/logos \
+curl -s -X POST http://menutag-generator.localhost/api/v1/logos \
   -H "Authorization: Bearer $TOKEN" -H "Accept: application/json" \
   -F "file=@logo.svg"
 ```
